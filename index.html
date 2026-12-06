@@ -1,0 +1,1631 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <!-- iPadのホーム画面に追加した際に全画面アプリとして動作させる設定 -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="さんすうセット" />
+  <title>デジタルさんすうセット（1ねんせい）</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: 丸みがあって読みやすいフォント -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+  <!-- FontAwesome for crisp icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+  <style>
+    /* iPadでの誤スクロール・ピンチズーム・テキスト選択を徹底防止 */
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      touch-action: none;
+      font-family: 'M PLUS Rounded 1c', sans-serif;
+      background-color: #f6efe2;
+    }
+
+    /* 画面サイズに合わせて自動スケーリングするラッパー */
+    #app-scaler {
+      width: 100%;
+      height: 100%;
+      transform-origin: top left;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* 温かい算数マット風背景 */
+    .sansu-mat {
+      background-color: #fbf7ef;
+      background-image: 
+        radial-gradient(#e5dac3 1.5px, transparent 1.5px),
+        radial-gradient(#e5dac3 1.5px, #fbf7ef 1.5px);
+      background-size: 36px 36px;
+      background-position: 0 0, 18px 18px;
+    }
+
+    /* 立体感のある押しやすいボタン */
+    .btn-3d {
+      transition: transform 0.08s ease, box-shadow 0.08s ease;
+      box-shadow: 0 4px 0 rgba(0, 0, 0, 0.15);
+    }
+    .btn-3d:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.15);
+    }
+
+    /* 数図ブロック（立体デザイン） */
+    .math-block {
+      width: 100%;
+      height: 100%;
+      border-radius: 14px;
+      transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.15s;
+      cursor: grab;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .math-block::after {
+      content: '';
+      position: absolute;
+      inset: 5px;
+      border-radius: 9px;
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      pointer-events: none;
+    }
+    .math-block.red {
+      background: linear-gradient(145deg, #ff6b6b, #ee5253);
+      box-shadow: 0 5px 0 #c23616, 0 8px 12px rgba(0,0,0,0.15);
+    }
+    .math-block.yellow {
+      background: linear-gradient(145deg, #feca57, #ff9f43);
+      box-shadow: 0 5px 0 #d98218, 0 8px 12px rgba(0,0,0,0.15);
+    }
+    .math-block.pop {
+      animation: popIn 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.4); }
+      70% { transform: scale(1.08); }
+      100% { transform: scale(1); }
+    }
+
+    /* 10のまとまり完成時のハイライト */
+    .ten-frame-complete {
+      border-color: #10ac84 !important;
+      background-color: rgba(16, 172, 132, 0.08) !important;
+      box-shadow: 0 0 0 4px rgba(16, 172, 132, 0.25);
+    }
+
+    /* ひきざんの「とったブロックおきば」ハイライト */
+    .taken-tray-highlight {
+      border-color: #3b82f6 !important;
+      background-color: rgba(59, 130, 246, 0.12) !important;
+      transform: scale(1.02);
+    }
+
+    /* 自由配置アイテム */
+    .free-item {
+      position: absolute;
+      touch-action: none;
+      cursor: grab;
+      filter: drop-shadow(0 4px 5px rgba(0,0,0,0.18));
+      transition: transform 0.05s;
+    }
+    .free-item.dragging {
+      z-index: 1000 !important;
+      transform: scale(1.12);
+      filter: drop-shadow(0 12px 16px rgba(0,0,0,0.28));
+    }
+
+    /* おえかきキャンバス */
+    #drawCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 40;
+      pointer-events: none;
+    }
+    #drawCanvas.active {
+      pointer-events: auto;
+      cursor: crosshair;
+    }
+
+    /* ドラッグ中のゴースト要素 */
+    #dragGhost {
+      position: fixed;
+      pointer-events: none;
+      z-index: 9999;
+      transform: translate(-50%, -50%) scale(1.12);
+      display: none;
+    }
+  </style>
+</head>
+<body class="w-screen h-screen overflow-hidden text-slate-800 bg-[#f6efe2]">
+<div id="app-scaler">
+
+  <!-- =========================================================
+       上部ナビゲーションバー（モード切替 ＆ ペン・音コントロール）
+       ========================================================= -->
+  <header class="h-14 bg-amber-100/95 border-b-4 border-amber-300 px-3 sm:px-5 flex items-center justify-between gap-2 z-50 shrink-0 shadow-sm">
+    <!-- 左側：3つのメインモード切替タブ -->
+    <nav class="flex items-center gap-2" role="tablist">
+      <button id="tab-blocks" onclick="switchMode('blocks')"
+        class="mode-tab btn-3d px-3 sm:px-4 py-1.5 rounded-2xl font-extrabold text-sm sm:text-base flex items-center gap-1.5 bg-rose-500 text-white border-2 border-rose-600">
+        <i class="fa-solid fa-table-cells"></i>
+        <span>かずブロック</span>
+      </button>
+
+      <button id="tab-free" onclick="switchMode('free')"
+        class="mode-tab btn-3d px-3 sm:px-4 py-1.5 rounded-2xl font-extrabold text-sm sm:text-base flex items-center gap-1.5 bg-white text-slate-700 border-2 border-amber-300">
+        <i class="fa-solid fa-coins"></i>
+        <span>おはじき・ぼう</span>
+      </button>
+
+      <button id="tab-clock" onclick="switchMode('clock')"
+        class="mode-tab btn-3d px-3 sm:px-4 py-1.5 rounded-2xl font-extrabold text-sm sm:text-base flex items-center gap-1.5 bg-white text-slate-700 border-2 border-amber-300">
+        <i class="fa-regular fa-clock"></i>
+        <span>とけい</span>
+      </button>
+    </nav>
+
+    <!-- 右側：全モード共通 おえかきペン ＆ サウンド切替 -->
+    <div class="flex items-center gap-2">
+      <!-- おえかきツール群 -->
+      <div class="flex items-center bg-white/90 p-1 rounded-2xl border-2 border-amber-300 gap-1.5 shadow-inner">
+        <button id="btn-pen-toggle" onclick="togglePenMode()"
+          class="btn-3d px-3 py-1 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 bg-slate-100 text-slate-700 border border-slate-300">
+          <i class="fa-solid fa-pencil"></i>
+          <span>かく</span>
+        </button>
+
+        <!-- ペンの色選択 -->
+        <div id="pen-colors" class="flex items-center gap-1.5 px-1">
+          <button onclick="setPenColor('#ef4444')" data-color="#ef4444"
+            class="pen-color-btn w-6 h-6 rounded-full bg-red-500 border-4 border-slate-800 shadow-sm" aria-label="あかペン"></button>
+          <button onclick="setPenColor('#2563eb')" data-color="#2563eb"
+            class="pen-color-btn w-6 h-6 rounded-full bg-blue-600 border-2 border-white shadow-sm" aria-label="あおペン"></button>
+          <button onclick="setPenColor('#1e293b')" data-color="#1e293b"
+            class="pen-color-btn w-6 h-6 rounded-full bg-slate-800 border-2 border-white shadow-sm" aria-label="くろペン"></button>
+        </div>
+
+        <button onclick="clearDrawing()"
+          class="btn-3d px-2.5 py-1 rounded-xl font-bold text-xs sm:text-sm bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 flex items-center gap-1"
+          title="かいた せんを けす">
+          <i class="fa-solid fa-eraser"></i>
+          <span>せんをけす</span>
+        </button>
+      </div>
+
+      <!-- 効果音 ON/OFF -->
+      <button id="btn-sound" onclick="toggleSound()"
+        class="btn-3d w-10 h-10 rounded-2xl bg-white border-2 border-amber-300 text-amber-700 flex items-center justify-center text-base"
+        aria-label="おとのきりかえ">
+        <i id="icon-sound" class="fa-solid fa-volume-high"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- =========================================================
+       メイン作業エリア（算数マット）
+       ========================================================= -->
+  <main class="relative flex-1 w-full h-full sansu-mat overflow-hidden">
+
+    <!-- 全モード共通 おえかきオーバーレイキャンバス -->
+    <canvas id="drawCanvas"></canvas>
+
+    <!-- ペンモード中のお知らせバッジ -->
+    <div id="pen-banner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-50 bg-indigo-600 text-white px-5 py-1.5 rounded-full font-bold text-sm sm:text-base shadow-lg flex items-center gap-2 pointer-events-none">
+      <i class="fa-solid fa-pen-nib animate-bounce"></i>
+      <span>ゆびで せんが かけます（うごかすときは「かく」を おしてね）</span>
+    </div>
+
+    <!-- =======================================================
+         モード1：かずブロック（たしざん・ひきざん・じゆう）
+         ======================================================= -->
+    <section id="mode-blocks" class="w-full h-full flex flex-col justify-between p-2.5 sm:px-5 sm:py-2.5 gap-2">
+      
+      <!-- 上部：演算モード切替（たしざん / ひきざん / じゆう）＆ コントロールバー -->
+      <div class="bg-white/90 backdrop-blur-sm px-4 py-1.5 rounded-3xl border-2 border-amber-300 shadow-sm z-10 flex items-center justify-between gap-3 shrink-0">
+        
+        <!-- 1. たしざん / ひきざん / じゆう 切替スイッチ -->
+        <div class="flex items-center bg-amber-100/90 p-1 rounded-2xl border border-amber-300 gap-1">
+          <button id="op-btn-add" onclick="setBlockOpMode('add')"
+            class="btn-3d px-3 py-1.5 rounded-xl font-extrabold text-xs sm:text-sm bg-rose-500 text-white border border-rose-600 flex items-center gap-1">
+            <i class="fa-solid fa-plus"></i>
+            <span>たしざん</span>
+          </button>
+          <button id="op-btn-sub" onclick="setBlockOpMode('sub')"
+            class="btn-3d px-3 py-1.5 rounded-xl font-extrabold text-xs sm:text-sm bg-white text-slate-700 border border-slate-200 flex items-center gap-1">
+            <i class="fa-solid fa-minus"></i>
+            <span>ひきざん</span>
+          </button>
+          <button id="op-btn-free" onclick="setBlockOpMode('free')"
+            class="btn-3d px-3 py-1.5 rounded-xl font-extrabold text-xs sm:text-sm bg-white text-slate-700 border border-slate-200 flex items-center gap-1">
+            <i class="fa-solid fa-hand"></i>
+            <span>じゆう</span>
+          </button>
+        </div>
+
+        <!-- 2A. しき（式）をつくるステッパーコントロール（たしざん・ひきざん時） -->
+        <div id="formula-controls-box" class="flex items-center gap-2 sm:gap-3 bg-amber-50/90 px-4 py-1 rounded-2xl border-2 border-amber-200">
+          <!-- 左辺第1項：たされるかず / もとのかず（赤） -->
+          <div class="flex items-center gap-1.5">
+            <span id="label-num-a" class="text-xs sm:text-sm font-extrabold text-rose-600 mr-1">たされるかず</span>
+            <button onclick="adjustFormulaNum('a', -1)" class="btn-3d w-9 h-9 rounded-xl bg-rose-100 text-rose-800 font-black text-lg border border-rose-300 flex items-center justify-center">−</button>
+            <span id="val-num-a" class="w-9 text-center font-black text-2xl sm:text-3xl text-rose-600">8</span>
+            <button onclick="adjustFormulaNum('a', 1)" class="btn-3d w-9 h-9 rounded-xl bg-rose-100 text-rose-800 font-black text-lg border border-rose-300 flex items-center justify-center">＋</button>
+          </div>
+
+          <!-- 演算記号（＋ または −） -->
+          <div id="formula-op-symbol" class="font-black text-2xl sm:text-3xl text-slate-700 px-1">＋</div>
+
+          <!-- 左辺第2項：たすかず（黄） / ひくかず（青） -->
+          <div class="flex items-center gap-1.5">
+            <span id="label-num-b" class="text-xs sm:text-sm font-extrabold text-amber-600 mr-1">たすかず</span>
+            <button onclick="adjustFormulaNum('b', -1)" id="btn-b-minus" class="btn-3d w-9 h-9 rounded-xl bg-amber-100 text-amber-800 font-black text-lg border border-amber-300 flex items-center justify-center">−</button>
+            <span id="val-num-b" class="w-9 text-center font-black text-2xl sm:text-3xl text-amber-600">5</span>
+            <button onclick="adjustFormulaNum('b', 1)" id="btn-b-plus" class="btn-3d w-9 h-9 rounded-xl bg-amber-100 text-amber-800 font-black text-lg border border-amber-300 flex items-center justify-center">＋</button>
+          </div>
+        </div>
+
+        <!-- 2B. じゆうモード用ツール（おく色選択＆操作説明） -->
+        <div id="free-block-controls-box" class="hidden flex items-center gap-3 bg-emerald-50/90 px-4 py-1.5 rounded-2xl border-2 border-emerald-200">
+          <span class="text-xs sm:text-sm font-extrabold text-emerald-900">おく いろ：</span>
+          <button id="btn-free-color-red" onclick="setFreePlaceColor('red')"
+            class="btn-3d px-3 py-1 rounded-xl font-extrabold text-xs sm:text-sm bg-rose-500 text-white border-2 border-slate-800 flex items-center gap-1.5">
+            <span class="w-3.5 h-3.5 rounded-sm bg-white/40 inline-block"></span>
+            <span>あか</span>
+          </button>
+          <button id="btn-free-color-yellow" onclick="setFreePlaceColor('yellow')"
+            class="btn-3d px-3 py-1 rounded-xl font-extrabold text-xs sm:text-sm bg-amber-400 text-amber-950 border-2 border-transparent flex items-center gap-1.5">
+            <span class="w-3.5 h-3.5 rounded-sm bg-white/50 inline-block"></span>
+            <span>きいろ</span>
+          </button>
+          <span class="text-xs font-bold text-slate-600 ml-1">※ あいたマスで おく ／ タップで うらがえす ／ そとへ ドラッグで けす</span>
+        </div>
+
+        <!-- 3. アシスト＆リセットボタン -->
+        <div class="flex items-center gap-2">
+          <button id="btn-smart-assist" onclick="runSmartAssist()"
+            class="btn-3d px-3.5 py-2 rounded-2xl bg-sky-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-1.5 shadow-sm">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+            <span id="label-smart-assist">10のまとまりにする</span>
+          </button>
+
+          <button onclick="applyFormulaToBlocks()"
+            class="btn-3d px-3.5 py-2 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-extrabold text-xs sm:text-sm flex items-center gap-1">
+            <i class="fa-solid fa-rotate-left"></i>
+            <span id="label-reset-blocks">ならべなおす</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 中央：横画面ワイド配置（左：2つの10の枠 ／ 右：ひくかずおきば） -->
+      <div id="blocks-workspace" class="flex-1 flex flex-row items-stretch justify-center gap-4 sm:gap-6 overflow-hidden min-h-0">
+        
+        <!-- 左側（メイン幅）：上下2段の大きな10の枠 -->
+        <div class="flex-[1.8] flex flex-col items-center justify-center gap-3 min-w-0">
+          
+          <!-- 上段の10の枠 -->
+          <div class="w-full max-w-[560px] flex flex-col items-center">
+            <div class="w-full flex items-center justify-between px-2 mb-1">
+              <span id="badge-ten-0" class="px-3 py-0.5 rounded-full text-xs sm:text-sm font-extrabold bg-rose-100 text-rose-800 border border-rose-300 transition-colors">
+                たされるかず（10の まとまりをつくる わく）
+              </span>
+              <span id="frame-count-0" class="text-xs sm:text-sm font-black text-slate-600 bg-white/80 px-2.5 py-0.5 rounded-full border border-amber-200">
+                8 こ
+              </span>
+            </div>
+            <div id="ten-frame-0"
+              class="ten-frame w-full grid grid-cols-5 grid-rows-2 gap-2 p-2 sm:p-3 bg-white rounded-3xl border-4 border-rose-300 shadow-md transition-all"
+              style="height: 165px;">
+            </div>
+          </div>
+
+          <!-- 下段の10の枠 -->
+          <div class="w-full max-w-[560px] flex flex-col items-center">
+            <div class="w-full flex items-center justify-between px-2 mb-1">
+              <span id="badge-ten-1" class="px-3 py-0.5 rounded-full text-xs sm:text-sm font-extrabold bg-amber-100 text-amber-900 border border-amber-300 transition-colors">
+                たすかず の わく（あとから くる かず）
+              </span>
+              <span id="frame-count-1" class="text-xs sm:text-sm font-black text-slate-600 bg-white/80 px-2.5 py-0.5 rounded-full border border-amber-200">
+                5 こ
+              </span>
+            </div>
+            <div id="ten-frame-1"
+              class="ten-frame w-full grid grid-cols-5 grid-rows-2 gap-2 p-2 sm:p-3 bg-white rounded-3xl border-4 border-amber-300 shadow-md transition-all"
+              style="height: 165px;">
+            </div>
+          </div>
+
+        </div>
+
+        <!-- 右側（サブ幅）：ひきざんの「ひくかずおきば」 -->
+        <div id="sub-right-col" class="hidden flex-1 max-w-sm flex flex-col items-stretch justify-center min-w-[260px]">
+          
+          <!-- ひきざん専用：とったブロックおきば（ひくかず） -->
+          <div id="sub-taken-zone"
+            class="flex-1 max-h-[380px] bg-sky-50/95 rounded-3xl border-4 border-dashed border-sky-400 p-4 flex flex-col items-center justify-between shadow-inner transition-all">
+            <div class="w-full flex items-center justify-between">
+              <span class="text-xs sm:text-sm font-extrabold text-sky-900 bg-sky-200/80 px-3 py-1 rounded-full">
+                <i class="fa-solid fa-hand-holding-hand mr-1"></i>ひくかず（とった おきば）
+              </span>
+              <span id="taken-count-badge" class="font-black text-base sm:text-lg text-sky-700">
+                0 / 5 こ
+              </span>
+            </div>
+
+            <!-- とったブロックが並ぶグリッド -->
+            <div id="taken-blocks-container" class="flex-1 w-full flex flex-wrap items-center justify-center gap-2 my-2 p-1 overflow-y-auto">
+              <span id="taken-placeholder" class="text-xs sm:text-sm font-bold text-sky-600/80 text-center leading-relaxed">
+                わくの ブロックを<br>タップするか ここへ ドラッグして<br>ひくかずぶん とろう！
+              </span>
+            </div>
+
+            <div class="text-[11px] font-bold text-sky-700">
+              ※ とったブロックを タップすると もどるよ
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================
+         モード2：かぞえぼう・おはじき・おかね（自由配置）
+         ======================================================= -->
+    <section id="mode-free" class="hidden w-full h-full flex flex-col justify-between p-2.5 sm:px-5 sm:py-2.5">
+      <!-- 上部コントロール -->
+      <div class="flex items-center justify-between bg-white/90 px-4 py-1.5 rounded-2xl border-2 border-amber-300 shadow-sm z-10 shrink-0">
+        <div class="flex items-center gap-3">
+          <button id="btn-toggle-guide" onclick="toggleCompareGuide()"
+            class="btn-3d px-3 py-1.5 rounded-xl bg-indigo-100 text-indigo-900 border border-indigo-300 font-bold text-xs sm:text-sm flex items-center gap-1.5">
+            <i class="fa-solid fa-grip-lines"></i>
+            <span>くらべるせん（2だん）</span>
+          </button>
+
+          <div id="free-summary" class="text-xs sm:text-sm font-extrabold text-slate-700 bg-amber-50 px-3 py-1 rounded-xl border border-amber-200">
+            キャンバスの もの：<span id="free-total-count" class="text-lg text-amber-700">0</span> こ
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <div id="free-trash"
+            class="px-3 py-1.5 rounded-xl bg-rose-100 border-2 border-dashed border-rose-400 text-rose-700 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition-transform">
+            <i class="fa-solid fa-trash-can"></i>
+            <span>ここへもどす（ダブルタップでもけせるよ）</span>
+          </div>
+
+          <button onclick="clearFreeItems()"
+            class="btn-3d px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs sm:text-sm flex items-center gap-1">
+            <i class="fa-solid fa-rotate-left"></i>
+            <span>ぜんぶけす</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 中央：自由配置キャンバス -->
+      <div id="free-canvas" class="relative flex-1 w-full my-2 rounded-3xl border-2 border-amber-300/70 bg-white/40 overflow-hidden">
+        <div id="compare-guide" class="hidden absolute inset-0 pointer-events-none flex flex-col justify-center px-8 gap-8">
+          <div class="w-full h-20 border-2 border-dashed border-rose-300 rounded-2xl bg-rose-50/30 flex items-center px-4">
+            <span class="text-rose-400 font-extrabold text-base">うえの だん</span>
+          </div>
+          <div class="w-full h-20 border-2 border-dashed border-sky-300 rounded-2xl bg-sky-50/30 flex items-center px-4">
+            <span class="text-sky-400 font-extrabold text-base">したの だん</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 下部：アイテムパレット -->
+      <div class="bg-amber-200/90 border-2 border-amber-400 rounded-2xl px-3 py-2 flex items-center justify-around gap-2 overflow-x-auto z-10 shadow-inner shrink-0">
+        <button onclick="spawnFreeItem('ohajiki-red')" class="btn-3d bg-white px-2.5 py-1.5 rounded-xl border-2 border-rose-300 flex flex-col items-center min-w-[70px]">
+          <span class="w-7 h-7 rounded-full bg-gradient-to-br from-rose-400 to-rose-600 border-2 border-rose-200 shadow-inner mb-0.5"></span>
+          <span class="text-[11px] font-extrabold text-slate-700">おはじき(あか)</span>
+        </button>
+
+        <button onclick="spawnFreeItem('ohajiki-blue')" class="btn-3d bg-white px-2.5 py-1.5 rounded-xl border-2 border-sky-300 flex flex-col items-center min-w-[70px]">
+          <span class="w-7 h-7 rounded-full bg-gradient-to-br from-sky-400 to-blue-600 border-2 border-sky-200 shadow-inner mb-0.5"></span>
+          <span class="text-[11px] font-extrabold text-slate-700">おはじき(あお)</span>
+        </button>
+
+        <button onclick="spawnFreeItem('ohajiki-yellow')" class="btn-3d bg-white px-2.5 py-1.5 rounded-xl border-2 border-amber-300 flex flex-col items-center min-w-[70px]">
+          <span class="w-7 h-7 rounded-full bg-gradient-to-br from-amber-300 to-amber-500 border-2 border-amber-100 shadow-inner mb-0.5"></span>
+          <span class="text-[11px] font-extrabold text-slate-700">おはじき(き)</span>
+        </button>
+
+        <div class="h-8 w-0.5 bg-amber-400/60 mx-0.5"></div>
+
+        <button onclick="spawnFreeItem('stick-1')" class="btn-3d bg-white px-2.5 py-1.5 rounded-xl border-2 border-emerald-300 flex flex-col items-center min-w-[74px]">
+          <span class="w-2 h-7 rounded-full bg-gradient-to-b from-amber-200 to-amber-400 border border-amber-600 mb-0.5"></span>
+          <span class="text-[11px] font-extrabold text-slate-700">ぼう（1ほん）</span>
+        </button>
+
+        <button onclick="spawnFreeItem('stick-10')" class="btn-3d bg-white px-2.5 py-1.5 rounded-xl border-2 border-emerald-400 flex flex-col items-center min-w-[80px]">
+          <div class="w-8 h-7 rounded-md bg-amber-300 border-2 border-amber-600 flex items-center justify-center relative mb-0.5">
+            <div class="w-full h-1 bg-rose-500"></div>
+            <span class="absolute text-[9px] font-black text-amber-950 bg-white/80 px-1 rounded">10</span>
+          </div>
+          <span class="text-[11px] font-extrabold text-emerald-800">10の たば</span>
+        </button>
+
+        <div class="h-8 w-0.5 bg-amber-400/60 mx-0.5"></div>
+
+        <button onclick="spawnFreeItem('coin-1')" class="btn-3d bg-white px-2.5 py-1.5 rounded-xl border-2 border-slate-300 flex flex-col items-center min-w-[66px]">
+          <span class="w-7 h-7 rounded-full bg-slate-200 border-2 border-slate-400 flex items-center justify-center font-black text-slate-700 text-xs mb-0.5">1</span>
+          <span class="text-[11px] font-extrabold text-slate-700">1えん</span>
+        </button>
+
+        <button onclick="spawnFreeItem('coin-5')" class="btn-3d bg-white px-2.5 py-1.5 rounded-xl border-2 border-yellow-400 flex flex-col items-center min-w-[66px]">
+          <span class="w-7 h-7 rounded-full bg-yellow-300 border-2 border-yellow-600 flex items-center justify-center font-black text-yellow-900 text-xs mb-0.5">
+            <span class="w-2 h-2 rounded-full bg-white border border-yellow-600"></span>
+          </span>
+          <span class="text-[11px] font-extrabold text-slate-700">5えん</span>
+        </button>
+
+        <button onclick="spawnFreeItem('coin-10')" class="btn-3d bg-white px-2.5 py-1.5 rounded-xl border-2 border-orange-400 flex flex-col items-center min-w-[66px]">
+          <span class="w-7 h-7 rounded-full bg-orange-300 border-2 border-orange-700 flex items-center justify-center font-black text-orange-950 text-xs mb-0.5">10</span>
+          <span class="text-[11px] font-extrabold text-slate-700">10えん</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- =======================================================
+         モード3：とけい（アナログ時計）
+         ======================================================= -->
+    <section id="mode-clock" class="hidden w-full h-full flex flex-row items-center justify-center gap-6 sm:gap-10 p-3 sm:p-5">
+      
+      <!-- 左側：インタラクティブSVGアナログ時計 -->
+      <div class="relative flex items-center justify-center">
+        <svg id="analogClock" viewBox="0 0 420 420" class="w-[380px] h-[380px] drop-shadow-xl select-none">
+          <circle cx="210" cy="210" r="202" fill="#f59e0b" stroke="#b45309" stroke-width="6" />
+          <circle cx="210" cy="210" r="186" fill="#ffffff" />
+          <g id="clock-minute-hints"></g>
+          <g id="clock-ticks"></g>
+          <g id="clock-numbers"></g>
+
+          <!-- 短針（じしん：赤） -->
+          <g id="hour-hand-group" class="cursor-grab">
+            <line x1="210" y1="210" x2="210" y2="105" stroke="transparent" stroke-width="36" stroke-linecap="round" />
+            <line x1="210" y1="225" x2="210" y2="108" stroke="#ef4444" stroke-width="12" stroke-linecap="round" />
+            <circle cx="210" cy="108" r="11" fill="#ef4444" stroke="#ffffff" stroke-width="3" />
+          </g>
+
+          <!-- 長針（ふんしん：青） -->
+          <g id="minute-hand-group" class="cursor-grab">
+            <line x1="210" y1="210" x2="210" y2="55" stroke="transparent" stroke-width="36" stroke-linecap="round" />
+            <line x1="210" y1="232" x2="210" y2="58" stroke="#2563eb" stroke-width="8" stroke-linecap="round" />
+            <circle cx="210" cy="58" r="11" fill="#2563eb" stroke="#ffffff" stroke-width="3" />
+          </g>
+
+          <circle cx="210" cy="210" r="12" fill="#334155" stroke="#ffffff" stroke-width="3" />
+        </svg>
+      </div>
+
+      <!-- 右側：デジタル答え表示 ＆ 操作パネル -->
+      <div class="flex flex-col gap-3 w-full max-w-sm bg-white/90 p-4 sm:p-5 rounded-3xl border-4 border-amber-300 shadow-md z-10">
+        <div class="text-center font-extrabold text-amber-900 text-base sm:text-lg">
+          <i class="fa-solid fa-hand-pointer text-blue-600 mr-1"></i>はりの さきを ゆびで まわせるよ！
+        </div>
+
+        <div class="bg-slate-800 text-white rounded-2xl p-3 text-center shadow-inner relative overflow-hidden">
+          <div id="clock-digital-text" class="text-3xl font-extrabold tracking-wider text-amber-300">
+            3じ 00ふん
+          </div>
+          <div id="clock-digital-hidden" class="hidden text-2xl font-extrabold text-slate-400 py-1">
+            なんじ なんぷん？ 🤔
+          </div>
+        </div>
+
+        <button id="btn-toggle-clock-ans" onclick="toggleClockAnswer()"
+          class="btn-3d w-full py-2.5 rounded-2xl bg-sky-500 text-white font-extrabold text-base flex items-center justify-center gap-2">
+          <i id="icon-clock-eye" class="fa-solid fa-eye"></i>
+          <span id="label-clock-eye">こたえを かくす</span>
+        </button>
+
+        <button id="btn-toggle-min-hints" onclick="toggleMinuteHints()"
+          class="btn-3d w-full py-2.5 rounded-2xl bg-emerald-100 text-emerald-900 border-2 border-emerald-400 font-extrabold text-sm sm:text-base flex items-center justify-center gap-2">
+          <i class="fa-solid fa-list-ol"></i>
+          <span id="label-min-hints">「ふん」の すうじ：オン</span>
+        </button>
+
+        <div class="pt-1.5 border-t-2 border-amber-200 flex flex-col gap-1.5">
+          <span class="text-xs font-extrabold text-slate-500 text-center">もんだいを だす（こたえは かくれます）</span>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="setRandomClock('half')"
+              class="btn-3d py-2 px-2 rounded-xl bg-amber-400 text-amber-950 font-extrabold text-xs sm:text-sm">
+              🎲 〇じ・〇じはん
+            </button>
+            <button onclick="setRandomClock('five')"
+              class="btn-3d py-2 px-2 rounded-xl bg-orange-400 text-white font-extrabold text-xs sm:text-sm">
+              🎲 5ふん きざみ
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+</div>
+
+  <!-- ブロックドラッグ中のゴースト要素 -->
+  <div id="dragGhost" class="w-14 h-14">
+    <div id="dragGhostInner" class="math-block red"></div>
+  </div>
+
+  <!-- =========================================================
+       JavaScript ロジック（音声・タブ・おえかき・操作）
+       ========================================================= -->
+  <script>
+    /* ===========================================================
+       1. サウンドシステム（Web Audio API による優しい効果音）
+       =========================================================== */
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function playSound(type) {
+      if (!soundEnabled) return;
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'pop') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(780, now + 0.08);
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+          osc.start(now);
+          osc.stop(now + 0.1);
+        } else if (type === 'flip') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(400, now);
+          osc.frequency.exponentialRampToValueAtTime(580, now + 0.07);
+          gain.gain.setValueAtTime(0.15, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+          osc.start(now);
+          osc.stop(now + 0.09);
+        } else if (type === 'ten') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(523.25, now);
+          osc.frequency.setValueAtTime(659.25, now + 0.08);
+          osc.frequency.setValueAtTime(783.99, now + 0.16);
+          osc.frequency.setValueAtTime(1046.5, now + 0.24);
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+          osc.start(now);
+          osc.stop(now + 0.46);
+        } else if (type === 'tick') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, now);
+          gain.gain.setValueAtTime(0.07, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+          osc.start(now);
+          osc.stop(now + 0.035);
+        } else if (type === 'delete') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(340, now);
+          osc.frequency.exponentialRampToValueAtTime(180, now + 0.1);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          osc.start(now);
+          osc.stop(now + 0.12);
+        }
+      } catch (e) {
+        // 音声再生不可環境でも動作を継続
+      }
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const icon = document.getElementById('icon-sound');
+      const btn = document.getElementById('btn-sound');
+      if (soundEnabled) {
+        icon.className = 'fa-solid fa-volume-high';
+        btn.classList.remove('opacity-50');
+        playSound('pop');
+      } else {
+        icon.className = 'fa-solid fa-volume-xmark';
+        btn.classList.add('opacity-50');
+      }
+    }
+
+    /* ===========================================================
+       2. タブモード切替
+       =========================================================== */
+    function switchMode(mode) {
+      playSound('flip');
+      ['blocks', 'free', 'clock'].forEach(m => {
+        const sec = document.getElementById(`mode-${m}`);
+        const tab = document.getElementById(`tab-${m}`);
+        if (m === mode) {
+          sec.classList.remove('hidden');
+          tab.className = 'mode-tab btn-3d px-3 sm:px-4 py-1.5 rounded-2xl font-extrabold text-sm sm:text-base flex items-center gap-1.5 bg-rose-500 text-white border-2 border-rose-600';
+        } else {
+          sec.classList.add('hidden');
+          tab.className = 'mode-tab btn-3d px-3 sm:px-4 py-1.5 rounded-2xl font-extrabold text-sm sm:text-base flex items-center gap-1.5 bg-white text-slate-700 border-2 border-amber-300';
+        }
+      });
+    }
+
+    /* ===========================================================
+       3. 全画面共通 おえかきペンレイヤー
+       =========================================================== */
+    const drawCanvas = document.getElementById('drawCanvas');
+    const drawCtx = drawCanvas.getContext('2d');
+    let penMode = false;
+    let penColor = '#ef4444';
+    let isDrawingStroke = false;
+
+    function resizeDrawCanvas() {
+      const parent = drawCanvas.parentElement;
+      if (!parent) return;
+      const temp = document.createElement('canvas');
+      temp.width = drawCanvas.width;
+      temp.height = drawCanvas.height;
+      if (temp.width > 0 && temp.height > 0) {
+        temp.getContext('2d').drawImage(drawCanvas, 0, 0);
+      }
+      drawCanvas.width = parent.clientWidth;
+      drawCanvas.height = parent.clientHeight;
+      if (temp.width > 0 && temp.height > 0) {
+        drawCtx.drawImage(temp, 0, 0);
+      }
+    }
+
+    let currentAppScale = 1;
+    function fitToViewport() {
+      const scaler = document.getElementById('app-scaler');
+      if (!scaler) return;
+
+      const baseW = 1024;
+      const baseH = 600;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      if (vw < baseW || vh < baseH) {
+        const scale = Math.min(vw / baseW, vh / baseH);
+        currentAppScale = scale;
+        scaler.style.width = `${vw / scale}px`;
+        scaler.style.height = `${vh / scale}px`;
+        scaler.style.transform = `scale(${scale})`;
+      } else {
+        currentAppScale = 1;
+        scaler.style.width = '100%';
+        scaler.style.height = '100%';
+        scaler.style.transform = 'none';
+      }
+      resizeDrawCanvas();
+    }
+
+    function togglePenMode() {
+      penMode = !penMode;
+      playSound('flip');
+      const btn = document.getElementById('btn-pen-toggle');
+      const banner = document.getElementById('pen-banner');
+
+      if (penMode) {
+        drawCanvas.classList.add('active');
+        btn.className = 'btn-3d px-3 py-1 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 bg-indigo-600 text-white border border-indigo-700';
+        banner.classList.remove('hidden');
+      } else {
+        drawCanvas.classList.remove('active');
+        btn.className = 'btn-3d px-3 py-1 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 bg-slate-100 text-slate-700 border border-slate-300';
+        banner.classList.add('hidden');
+      }
+    }
+
+    function setPenColor(color) {
+      penColor = color;
+      playSound('tick');
+      document.querySelectorAll('.pen-color-btn').forEach(b => {
+        if (b.dataset.color === color) {
+          b.classList.remove('border-2', 'border-white');
+          b.classList.add('border-4', 'border-slate-800');
+        } else {
+          b.classList.remove('border-4', 'border-slate-800');
+          b.classList.add('border-2', 'border-white');
+        }
+      });
+      if (!penMode) togglePenMode();
+    }
+
+    function clearDrawing() {
+      playSound('delete');
+      drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+    }
+
+    drawCanvas.addEventListener('pointerdown', (e) => {
+      if (!penMode) return;
+      drawCanvas.setPointerCapture(e.pointerId);
+      isDrawingStroke = true;
+      const rect = drawCanvas.getBoundingClientRect();
+      drawCtx.beginPath();
+      drawCtx.moveTo((e.clientX - rect.left) / currentAppScale, (e.clientY - rect.top) / currentAppScale);
+      drawCtx.strokeStyle = penColor;
+      drawCtx.lineWidth = 5;
+      drawCtx.lineCap = 'round';
+      drawCtx.lineJoin = 'round';
+    });
+
+    drawCanvas.addEventListener('pointermove', (e) => {
+      if (!isDrawingStroke || !penMode) return;
+      const rect = drawCanvas.getBoundingClientRect();
+      drawCtx.lineTo((e.clientX - rect.left) / currentAppScale, (e.clientY - rect.top) / currentAppScale);
+      drawCtx.stroke();
+    });
+
+    drawCanvas.addEventListener('pointerup', (e) => {
+      if (isDrawingStroke) {
+        isDrawingStroke = false;
+        if (drawCanvas.hasPointerCapture(e.pointerId)) {
+          drawCanvas.releasePointerCapture(e.pointerId);
+        }
+      }
+    });
+
+    /* ===========================================================
+       4. モード1：かずブロック（たしざん・ひきざん・じゆう）ロジック
+       =========================================================== */
+    const frameState = [
+      Array(10).fill(null),
+      Array(10).fill(null)
+    ];
+
+    let blockOpMode = 'add'; // 'add' | 'sub' | 'free'
+    let freePlaceColor = 'red';
+    let formulaA = 8;
+    let formulaB = 5;
+    let takenBlocks = [];
+    let prevTenComplete = [false, false];
+
+    let draggingBlockInfo = null;
+    const dragGhost = document.getElementById('dragGhost');
+    const dragGhostInner = document.getElementById('dragGhostInner');
+
+    function setFreePlaceColor(color) {
+      freePlaceColor = color;
+      playSound('tick');
+      const btnRed = document.getElementById('btn-free-color-red');
+      const btnYel = document.getElementById('btn-free-color-yellow');
+      if (color === 'red') {
+        btnRed.className = 'btn-3d px-3 py-1 rounded-xl font-extrabold text-xs sm:text-sm bg-rose-500 text-white border-2 border-slate-800 flex items-center gap-1.5';
+        btnYel.className = 'btn-3d px-3 py-1 rounded-xl font-extrabold text-xs sm:text-sm bg-amber-400 text-amber-950 border-2 border-transparent flex items-center gap-1.5';
+      } else {
+        btnRed.className = 'btn-3d px-3 py-1 rounded-xl font-extrabold text-xs sm:text-sm bg-rose-500 text-white border-2 border-transparent flex items-center gap-1.5';
+        btnYel.className = 'btn-3d px-3 py-1 rounded-xl font-extrabold text-xs sm:text-sm bg-amber-400 text-amber-950 border-2 border-slate-800 flex items-center gap-1.5';
+      }
+    }
+
+    function setBlockOpMode(mode) {
+      blockOpMode = mode;
+      playSound('flip');
+
+      const btnAdd = document.getElementById('op-btn-add');
+      const btnSub = document.getElementById('op-btn-sub');
+      const btnFree = document.getElementById('op-btn-free');
+      const subRightCol = document.getElementById('sub-right-col');
+      const formulaBox = document.getElementById('formula-controls-box');
+      const freeBox = document.getElementById('free-block-controls-box');
+      const assistBtn = document.getElementById('btn-smart-assist');
+      const resetLabel = document.getElementById('label-reset-blocks');
+
+      const activeBase = 'btn-3d px-3 py-1.5 rounded-xl font-extrabold text-xs sm:text-sm flex items-center gap-1';
+      const inactiveBase = 'btn-3d px-3 py-1.5 rounded-xl font-extrabold text-xs sm:text-sm bg-white text-slate-700 border border-slate-200 flex items-center gap-1';
+
+      btnAdd.className = mode === 'add' ? `${activeBase} bg-rose-500 text-white border border-rose-600` : inactiveBase;
+      btnSub.className = mode === 'sub' ? `${activeBase} bg-sky-600 text-white border border-sky-700` : inactiveBase;
+      btnFree.className = mode === 'free' ? `${activeBase} bg-emerald-600 text-white border border-emerald-700` : inactiveBase;
+
+      if (mode === 'add') {
+        subRightCol.classList.add('hidden');
+        formulaBox.classList.remove('hidden');
+        freeBox.classList.add('hidden');
+        assistBtn.classList.remove('hidden');
+        resetLabel.textContent = 'ならべなおす';
+
+        if (formulaA > 10) formulaA = 8;
+        if (formulaB > 10) formulaB = 5;
+        if (formulaA === 0 && formulaB === 0) { formulaA = 8; formulaB = 5; }
+      } else if (mode === 'sub') {
+        subRightCol.classList.remove('hidden');
+        formulaBox.classList.remove('hidden');
+        freeBox.classList.add('hidden');
+        assistBtn.classList.remove('hidden');
+        resetLabel.textContent = 'ならべなおす';
+
+        if (formulaA <= 10 && formulaB <= 10) {
+          formulaA = 13;
+          formulaB = 5;
+        }
+        if (formulaB > formulaA) formulaB = Math.max(1, formulaA - 1);
+      } else {
+        // じゆうモード
+        subRightCol.classList.add('hidden');
+        formulaBox.classList.add('hidden');
+        freeBox.classList.remove('hidden');
+        assistBtn.classList.add('hidden');
+        resetLabel.textContent = 'ぜんぶけす';
+      }
+
+      updateFormulaUI();
+      applyFormulaToBlocks();
+    }
+
+    function adjustFormulaNum(target, delta) {
+      playSound('tick');
+      if (blockOpMode === 'add') {
+        if (target === 'a') {
+          formulaA = Math.max(0, Math.min(10, formulaA + delta));
+        } else {
+          formulaB = Math.max(0, Math.min(10, formulaB + delta));
+        }
+      } else if (blockOpMode === 'sub') {
+        if (target === 'a') {
+          formulaA = Math.max(1, Math.min(20, formulaA + delta));
+          if (formulaB > formulaA) formulaB = formulaA;
+        } else {
+          formulaB = Math.max(0, Math.min(formulaA, formulaB + delta));
+        }
+      }
+      updateFormulaUI();
+      applyFormulaToBlocks();
+    }
+
+    function updateFormulaUI() {
+      const labelA = document.getElementById('label-num-a');
+      const labelB = document.getElementById('label-num-b');
+      const opSym = document.getElementById('formula-op-symbol');
+      const valA = document.getElementById('val-num-a');
+      const valB = document.getElementById('val-num-b');
+      const btnBMinus = document.getElementById('btn-b-minus');
+      const btnBPlus = document.getElementById('btn-b-plus');
+      const assistLabel = document.getElementById('label-smart-assist');
+
+      valA.textContent = formulaA;
+      valB.textContent = formulaB;
+
+      if (blockOpMode === 'add') {
+        labelA.textContent = 'たされるかず';
+        labelB.textContent = 'たすかず';
+        labelB.className = 'text-xs sm:text-sm font-extrabold text-amber-600 mr-1';
+        valB.className = 'w-9 text-center font-black text-2xl sm:text-3xl text-amber-600';
+        btnBMinus.className = 'btn-3d w-9 h-9 rounded-xl bg-amber-100 text-amber-800 font-black text-lg border border-amber-300 flex items-center justify-center';
+        btnBPlus.className = 'btn-3d w-9 h-9 rounded-xl bg-amber-100 text-amber-800 font-black text-lg border border-amber-300 flex items-center justify-center';
+        opSym.textContent = '＋';
+        assistLabel.textContent = '10のまとまりにする';
+      } else if (blockOpMode === 'sub') {
+        labelA.textContent = 'もとのかず';
+        labelB.textContent = 'ひくかず';
+        labelB.className = 'text-xs sm:text-sm font-extrabold text-sky-600 mr-1';
+        valB.className = 'w-9 text-center font-black text-2xl sm:text-3xl text-sky-600';
+        btnBMinus.className = 'btn-3d w-9 h-9 rounded-xl bg-sky-100 text-sky-800 font-black text-lg border border-sky-300 flex items-center justify-center';
+        btnBPlus.className = 'btn-3d w-9 h-9 rounded-xl bg-sky-100 text-sky-800 font-black text-lg border border-sky-300 flex items-center justify-center';
+        opSym.textContent = '－';
+        assistLabel.textContent = 'ひくかずぶん とる';
+      }
+    }
+
+    function applyFormulaToBlocks() {
+      frameState[0].fill(null);
+      frameState[1].fill(null);
+      takenBlocks = [];
+      prevTenComplete = [false, false];
+
+      if (blockOpMode === 'add') {
+        for (let i = 0; i < formulaA; i++) {
+          frameState[0][i] = 'red';
+        }
+        for (let i = 0; i < formulaB; i++) {
+          frameState[1][i] = 'yellow';
+        }
+      } else if (blockOpMode === 'sub') {
+        const topCount = Math.min(10, formulaA);
+        const bottomCount = Math.max(0, formulaA - 10);
+        for (let i = 0; i < topCount; i++) {
+          frameState[0][i] = 'red';
+        }
+        for (let i = 0; i < bottomCount; i++) {
+          frameState[1][i] = 'red';
+        }
+      }
+      // 'free' の場合は空の状態でスタート
+
+      renderTenFrames();
+    }
+
+    function runSmartAssist() {
+      if (blockOpMode === 'add') {
+        let movedAny = false;
+        for (let s0 = 0; s0 < 10; s0++) {
+          if (!frameState[0][s0]) {
+            for (let s1 = 9; s1 >= 0; s1--) {
+              if (frameState[1][s1]) {
+                frameState[0][s0] = frameState[1][s1];
+                frameState[1][s1] = null;
+                movedAny = true;
+                break;
+              }
+            }
+          }
+        }
+        if (movedAny) {
+          playSound('pop');
+          renderTenFrames();
+        } else {
+          applyFormulaToBlocks();
+          playSound('flip');
+        }
+      } else if (blockOpMode === 'sub') {
+        const needed = formulaB - takenBlocks.length;
+        if (needed > 0) {
+          let toTake = needed;
+          for (let s0 = 9; s0 >= 0 && toTake > 0; s0--) {
+            if (frameState[0][s0]) {
+              takenBlocks.push(frameState[0][s0]);
+              frameState[0][s0] = null;
+              toTake--;
+            }
+          }
+          for (let s1 = 9; s1 >= 0 && toTake > 0; s1--) {
+            if (frameState[1][s1]) {
+              takenBlocks.push(frameState[1][s1]);
+              frameState[1][s1] = null;
+              toTake--;
+            }
+          }
+          playSound('pop');
+          renderTenFrames();
+        } else {
+          applyFormulaToBlocks();
+          playSound('flip');
+        }
+      }
+    }
+
+    function initTenFrames() {
+      for (let f = 0; f < 2; f++) {
+        const container = document.getElementById(`ten-frame-${f}`);
+        container.innerHTML = '';
+        for (let s = 0; s < 10; s++) {
+          const cell = document.createElement('div');
+          cell.className = 'ten-cell rounded-2xl bg-amber-50/90 border-2 border-dashed border-amber-300 flex items-center justify-center p-1 relative transition-colors';
+          cell.dataset.frame = f;
+          cell.dataset.slot = s;
+
+          cell.addEventListener('pointerdown', (e) => {
+            if (penMode) return;
+            const currentVal = frameState[f][s];
+            if (currentVal) {
+              startBlockDrag(e, {
+                type: 'move',
+                color: currentVal,
+                fromFrame: f,
+                fromSlot: s,
+                startX: e.clientX,
+                startY: e.clientY,
+                moved: false
+              });
+            } else if (blockOpMode === 'free') {
+              // じゆうモードでは空きマスをタップしてブロックを置ける
+              frameState[f][s] = freePlaceColor;
+              playSound('pop');
+              renderTenFrames(f, s);
+            }
+          });
+
+          container.appendChild(cell);
+        }
+      }
+
+      updateFormulaUI();
+      applyFormulaToBlocks();
+    }
+
+    function startBlockDrag(e, info) {
+      e.preventDefault();
+      draggingBlockInfo = info;
+      dragGhostInner.className = `math-block ${info.color}`;
+      dragGhost.style.left = `${e.clientX}px`;
+      dragGhost.style.top = `${e.clientY}px`;
+    }
+
+    window.addEventListener('pointermove', (e) => {
+      if (!draggingBlockInfo) return;
+      const dx = e.clientX - draggingBlockInfo.startX;
+      const dy = e.clientY - draggingBlockInfo.startY;
+      if (!draggingBlockInfo.moved && Math.hypot(dx, dy) > 8) {
+        draggingBlockInfo.moved = true;
+        dragGhost.style.display = 'block';
+        const srcCell = document.querySelector(`.ten-cell[data-frame="${draggingBlockInfo.fromFrame}"][data-slot="${draggingBlockInfo.fromSlot}"]`);
+        if (srcCell && srcCell.firstChild) srcCell.firstChild.style.opacity = '0.3';
+      }
+      if (draggingBlockInfo.moved) {
+        dragGhost.style.left = `${e.clientX}px`;
+        dragGhost.style.top = `${e.clientY}px`;
+
+        if (blockOpMode === 'sub') {
+          const takenZone = document.getElementById('sub-taken-zone');
+          const rect = takenZone.getBoundingClientRect();
+          if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+            takenZone.classList.add('taken-tray-highlight');
+          } else {
+            takenZone.classList.remove('taken-tray-highlight');
+          }
+        }
+      }
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (!draggingBlockInfo) return;
+      const info = draggingBlockInfo;
+      draggingBlockInfo = null;
+      dragGhost.style.display = 'none';
+      document.getElementById('sub-taken-zone').classList.remove('taken-tray-highlight');
+
+      if (!info.moved) {
+        if (blockOpMode === 'add') {
+          const targetFrame = info.fromFrame === 1 ? 0 : 1;
+          const emptySlot = frameState[targetFrame].indexOf(null);
+          if (emptySlot !== -1) {
+            frameState[targetFrame][emptySlot] = info.color;
+            frameState[info.fromFrame][info.fromSlot] = null;
+            playSound('pop');
+            renderTenFrames(targetFrame, emptySlot);
+          } else {
+            renderTenFrames();
+          }
+        } else if (blockOpMode === 'sub') {
+          takenBlocks.push(info.color);
+          frameState[info.fromFrame][info.fromSlot] = null;
+          playSound('pop');
+          renderTenFrames();
+        } else if (blockOpMode === 'free') {
+          // じゆうモードではタップで赤⇔黄色に裏返す
+          frameState[info.fromFrame][info.fromSlot] = info.color === 'red' ? 'yellow' : 'red';
+          playSound('flip');
+          renderTenFrames(info.fromFrame, info.fromSlot);
+        }
+        return;
+      }
+
+      const targetEl = document.elementFromPoint(e.clientX, e.clientY);
+
+      if (blockOpMode === 'sub') {
+        const takenZone = document.getElementById('sub-taken-zone');
+        const rect = takenZone.getBoundingClientRect();
+        if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+          takenBlocks.push(info.color);
+          frameState[info.fromFrame][info.fromSlot] = null;
+          playSound('pop');
+          renderTenFrames();
+          return;
+        }
+      }
+
+      const targetCell = targetEl ? targetEl.closest('.ten-cell') : null;
+      if (targetCell) {
+        const toF = parseInt(targetCell.dataset.frame, 10);
+        const toS = parseInt(targetCell.dataset.slot, 10);
+
+        if (info.fromFrame === toF && info.fromSlot === toS) {
+          renderTenFrames();
+        } else {
+          const destColor = frameState[toF][toS];
+          frameState[toF][toS] = info.color;
+          frameState[info.fromFrame][info.fromSlot] = destColor;
+          playSound('pop');
+          renderTenFrames(toF, toS);
+        }
+      } else if (blockOpMode === 'free') {
+        // じゆうモードでは枠の外へドラッグすると消える
+        frameState[info.fromFrame][info.fromSlot] = null;
+        playSound('delete');
+        renderTenFrames();
+      } else {
+        renderTenFrames();
+      }
+    });
+
+    function returnTakenBlock(index) {
+      if (penMode) return;
+      const color = takenBlocks[index];
+      let placed = false;
+      for (let f = 0; f < 2; f++) {
+        const emptySlot = frameState[f].indexOf(null);
+        if (emptySlot !== -1) {
+          frameState[f][emptySlot] = color;
+          takenBlocks.splice(index, 1);
+          playSound('flip');
+          renderTenFrames(f, emptySlot);
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) renderTenFrames();
+    }
+
+    function renderTenFrames(popFrame = -1, popSlot = -1) {
+      let frameCounts = [0, 0];
+
+      for (let f = 0; f < 2; f++) {
+        let filled = 0;
+        const container = document.getElementById(`ten-frame-${f}`);
+        const badge = document.getElementById(`badge-ten-${f}`);
+        const countBadge = document.getElementById(`frame-count-${f}`);
+
+        for (let s = 0; s < 10; s++) {
+          const cell = container.children[s];
+          const val = frameState[f][s];
+          cell.innerHTML = '';
+
+          if (val) {
+            filled++;
+            const block = document.createElement('div');
+            block.className = `math-block ${val}` + (f === popFrame && s === popSlot ? ' pop' : '');
+            cell.appendChild(block);
+          }
+        }
+
+        frameCounts[f] = filled;
+        countBadge.textContent = `${filled} こ`;
+
+        if (filled === 10) {
+          container.classList.add('ten-frame-complete');
+          badge.className = 'px-3 py-0.5 rounded-full text-xs sm:text-sm font-extrabold bg-emerald-500 text-white transition-colors';
+          badge.textContent = '✨ 10の まとまり！ ✨';
+          if (!prevTenComplete[f]) {
+            playSound('ten');
+          }
+          prevTenComplete[f] = true;
+        } else {
+          container.classList.remove('ten-frame-complete');
+          if (blockOpMode === 'add') {
+            if (f === 0) {
+              badge.className = 'px-3 py-0.5 rounded-full text-xs sm:text-sm font-extrabold bg-rose-100 text-rose-800 border border-rose-300 transition-colors';
+              badge.textContent = 'たされるかず（10の まとまりをつくる わく）';
+            } else {
+              badge.className = 'px-3 py-0.5 rounded-full text-xs sm:text-sm font-extrabold bg-amber-100 text-amber-900 border border-amber-300 transition-colors';
+              badge.textContent = 'たすかず の わく（あとから くる かず）';
+            }
+          } else if (blockOpMode === 'sub') {
+            if (f === 0) {
+              badge.className = 'px-3 py-0.5 rounded-full text-xs sm:text-sm font-extrabold bg-rose-100 text-rose-800 border border-rose-300 transition-colors';
+              badge.textContent = 'もとのかず（10の わく）';
+            } else {
+              badge.className = 'px-3 py-0.5 rounded-full text-xs sm:text-sm font-extrabold bg-rose-50 text-rose-700 border border-rose-200 transition-colors';
+              badge.textContent = 'もとのかず（10を こえた ぶん）';
+            }
+          } else {
+            // じゆうモード
+            badge.className = 'px-3 py-0.5 rounded-full text-xs sm:text-sm font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 transition-colors';
+            badge.textContent = f === 0 ? '10の わく（うえ）' : '10の わく（した）';
+          }
+          prevTenComplete[f] = false;
+        }
+      }
+
+      if (blockOpMode === 'sub') {
+        const takenContainer = document.getElementById('taken-blocks-container');
+        const takenBadge = document.getElementById('taken-count-badge');
+        takenBadge.textContent = `${takenBlocks.length} / ${formulaB} こ`;
+
+        if (takenBlocks.length === formulaB) {
+          takenBadge.className = 'font-black text-base sm:text-lg text-emerald-600';
+        } else {
+          takenBadge.className = 'font-black text-base sm:text-lg text-sky-700';
+        }
+
+        takenContainer.innerHTML = '';
+        if (takenBlocks.length === 0) {
+          takenContainer.innerHTML = `<span class="text-xs sm:text-sm font-bold text-sky-600/80 text-center leading-relaxed">わくの ブロックを<br>タップするか ここへ ドラッグして<br>ひくかずぶん とろう！</span>`;
+        } else {
+          takenBlocks.forEach((col, idx) => {
+            const mini = document.createElement('div');
+            mini.className = 'w-10 h-10 sm:w-11 sm:h-11 cursor-pointer';
+            mini.innerHTML = `<div class="math-block ${col} pop"></div>`;
+            mini.addEventListener('pointerdown', (e) => {
+              e.stopPropagation();
+              returnTakenBlock(idx);
+            });
+            takenContainer.appendChild(mini);
+          });
+        }
+      }
+    }
+
+    /* ===========================================================
+       5. モード2：かぞえぼう・おはじき・おかね（自由配置）
+       =========================================================== */
+    const freeCanvas = document.getElementById('free-canvas');
+    const freeTrash = document.getElementById('free-trash');
+    let freeZIndex = 10;
+    let spawnOffsetCounter = 0;
+
+    function toggleCompareGuide() {
+      playSound('flip');
+      const guide = document.getElementById('compare-guide');
+      guide.classList.toggle('hidden');
+    }
+
+    function updateFreeCount() {
+      const items = freeCanvas.querySelectorAll('.free-item');
+      document.getElementById('free-total-count').textContent = items.length;
+    }
+
+    function clearFreeItems() {
+      playSound('delete');
+      freeCanvas.querySelectorAll('.free-item').forEach(el => el.remove());
+      spawnOffsetCounter = 0;
+      updateFreeCount();
+    }
+
+    function spawnFreeItem(type) {
+      playSound('pop');
+      const el = document.createElement('div');
+      el.className = 'free-item';
+      el.style.zIndex = ++freeZIndex;
+
+      if (type === 'ohajiki-red') {
+        el.innerHTML = `<div class="w-12 h-12 rounded-full bg-gradient-to-br from-rose-400 to-rose-600 border-4 border-rose-200 shadow-inner"></div>`;
+      } else if (type === 'ohajiki-blue') {
+        el.innerHTML = `<div class="w-12 h-12 rounded-full bg-gradient-to-br from-sky-400 to-blue-600 border-4 border-sky-200 shadow-inner"></div>`;
+      } else if (type === 'ohajiki-yellow') {
+        el.innerHTML = `<div class="w-12 h-12 rounded-full bg-gradient-to-br from-amber-300 to-amber-500 border-4 border-amber-100 shadow-inner"></div>`;
+      } else if (type === 'stick-1') {
+        el.innerHTML = `<div class="w-4 h-24 rounded-full bg-gradient-to-r from-amber-200 via-amber-300 to-amber-400 border-2 border-amber-700"></div>`;
+      } else if (type === 'stick-10') {
+        el.innerHTML = `
+          <div class="w-16 h-24 rounded-xl bg-gradient-to-r from-amber-200 to-amber-400 border-2 border-amber-700 flex flex-col items-center justify-center relative">
+            <div class="w-full h-3 bg-rose-500 border-y border-rose-700"></div>
+            <span class="absolute bg-white/95 px-1.5 py-0.5 rounded-md font-black text-amber-950 text-sm border border-amber-600">10</span>
+          </div>`;
+      } else if (type === 'coin-1') {
+        el.innerHTML = `<div class="w-14 h-14 rounded-full bg-gradient-to-br from-slate-100 to-slate-300 border-4 border-slate-400 flex items-center justify-center font-black text-slate-700 text-xl">1</div>`;
+      } else if (type === 'coin-5') {
+        el.innerHTML = `<div class="w-14 h-14 rounded-full bg-gradient-to-br from-yellow-200 to-yellow-400 border-4 border-yellow-600 flex items-center justify-center font-black text-yellow-900 text-xs relative">
+          <span class="w-4 h-4 rounded-full bg-[#fbf7ef] border-2 border-yellow-600"></span>
+          <span class="absolute bottom-1 text-[10px] font-black">5</span>
+        </div>`;
+      } else if (type === 'coin-10') {
+        el.innerHTML = `<div class="w-14 h-14 rounded-full bg-gradient-to-br from-orange-300 to-amber-600 border-4 border-orange-800 flex items-center justify-center font-black text-white text-xl">10</div>`;
+      }
+
+      const rect = freeCanvas.getBoundingClientRect();
+      const offset = (spawnOffsetCounter % 10) * 24;
+      const rowOffset = Math.floor((spawnOffsetCounter % 30) / 10) * 35;
+      spawnOffsetCounter++;
+
+      const maxW = rect.width / currentAppScale;
+      const maxH = rect.height / currentAppScale;
+      const initX = Math.max(20, Math.min(maxW - 80, (maxW * 0.25) + offset));
+      const initY = Math.max(20, Math.min(maxH - 90, (maxH * 0.3) + rowOffset));
+
+      el.style.left = `${initX}px`;
+      el.style.top = `${initY}px`;
+
+      makeDraggableFreeItem(el);
+      freeCanvas.appendChild(el);
+      updateFreeCount();
+    }
+
+    function makeDraggableFreeItem(el) {
+      let startX = 0, startY = 0, origLeft = 0, origTop = 0;
+      let lastTapTime = 0;
+
+      el.addEventListener('pointerdown', (e) => {
+        if (penMode) return;
+        e.stopPropagation();
+
+        const now = Date.now();
+        if (now - lastTapTime < 320) {
+          playSound('delete');
+          el.remove();
+          updateFreeCount();
+          return;
+        }
+        lastTapTime = now;
+
+        el.setPointerCapture(e.pointerId);
+        el.classList.add('dragging');
+        el.style.zIndex = ++freeZIndex;
+
+        startX = e.clientX;
+        startY = e.clientY;
+        origLeft = parseFloat(el.style.left) || 0;
+        origTop = parseFloat(el.style.top) || 0;
+      });
+
+      el.addEventListener('pointermove', (e) => {
+        if (!el.hasPointerCapture(e.pointerId)) return;
+        const dx = (e.clientX - startX) / currentAppScale;
+        const dy = (e.clientY - startY) / currentAppScale;
+
+        const canvasRect = freeCanvas.getBoundingClientRect();
+        const maxW = canvasRect.width / currentAppScale;
+        const maxH = canvasRect.height / currentAppScale;
+        let newLeft = origLeft + dx;
+        let newTop = origTop + dy;
+
+        newLeft = Math.max(-10, Math.min(maxW - 40, newLeft));
+        newTop = Math.max(-45, Math.min(maxH - 40, newTop));
+
+        el.style.left = `${newLeft}px`;
+        el.style.top = `${newTop}px`;
+
+        const trashRect = freeTrash.getBoundingClientRect();
+        if (
+          e.clientX >= trashRect.left &&
+          e.clientX <= trashRect.right &&
+          e.clientY >= trashRect.top &&
+          e.clientY <= trashRect.bottom
+        ) {
+          freeTrash.classList.add('scale-105', 'bg-rose-200');
+        } else {
+          freeTrash.classList.remove('scale-105', 'bg-rose-200');
+        }
+      });
+
+      el.addEventListener('pointerup', (e) => {
+        if (!el.hasPointerCapture(e.pointerId)) return;
+        el.releasePointerCapture(e.pointerId);
+        el.classList.remove('dragging');
+        freeTrash.classList.remove('scale-105', 'bg-rose-200');
+
+        const trashRect = freeTrash.getBoundingClientRect();
+        if (
+          e.clientX >= trashRect.left &&
+          e.clientX <= trashRect.right &&
+          e.clientY >= trashRect.top &&
+          e.clientY <= trashRect.bottom
+        ) {
+          playSound('delete');
+          el.remove();
+          updateFreeCount();
+        }
+      });
+    }
+
+    /* ===========================================================
+       6. モード3：とけい（アナログ時計）ロジック
+       =========================================================== */
+    let totalMinutes = 180;
+    let clockAnswerVisible = true;
+    let minuteHintsVisible = true;
+    let draggingHand = null;
+
+    function initClockFace() {
+      const ticksGroup = document.getElementById('clock-ticks');
+      const numbersGroup = document.getElementById('clock-numbers');
+      const hintsGroup = document.getElementById('clock-minute-hints');
+      const cx = 210, cy = 210;
+
+      for (let i = 0; i < 60; i++) {
+        const angle = (i * 6) * (Math.PI / 180);
+        const isHour = i % 5 === 0;
+        const rOuter = 178;
+        const rInner = isHour ? 162 : 170;
+
+        const x1 = cx + rInner * Math.sin(angle);
+        const y1 = cy - rInner * Math.cos(angle);
+        const x2 = cx + rOuter * Math.sin(angle);
+        const y2 = cy - rOuter * Math.cos(angle);
+
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', x1);
+        line.setAttribute('y1', y1);
+        line.setAttribute('x2', x2);
+        line.setAttribute('y2', y2);
+        line.setAttribute('stroke', isHour ? '#1e293b' : '#94a3b8');
+        line.setAttribute('stroke-width', isHour ? '4' : '2');
+        line.setAttribute('stroke-linecap', 'round');
+        ticksGroup.appendChild(line);
+      }
+
+      for (let h = 1; h <= 12; h++) {
+        const angle = (h * 30) * (Math.PI / 180);
+        const rNum = 136;
+        const x = cx + rNum * Math.sin(angle);
+        const y = cy - rNum * Math.cos(angle);
+
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', x);
+        text.setAttribute('y', y);
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('dominant-baseline', 'central');
+        text.setAttribute('fill', '#1e293b');
+        text.setAttribute('font-size', '28');
+        text.setAttribute('font-weight', '800');
+        text.textContent = h;
+        numbersGroup.appendChild(text);
+      }
+
+      for (let m = 0; m < 60; m += 5) {
+        const angle = (m * 6) * (Math.PI / 180);
+        const rHint = 193;
+        const x = cx + rHint * Math.sin(angle);
+        const y = cy - rHint * Math.cos(angle);
+
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', x);
+        text.setAttribute('y', y);
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('dominant-baseline', 'central');
+        text.setAttribute('fill', '#ffffff');
+        text.setAttribute('font-size', '12');
+        text.setAttribute('font-weight', '800');
+        text.textContent = m;
+        hintsGroup.appendChild(text);
+      }
+
+      const svg = document.getElementById('analogClock');
+      const minGroup = document.getElementById('minute-hand-group');
+      const hourGroup = document.getElementById('hour-hand-group');
+
+      minGroup.addEventListener('pointerdown', (e) => {
+        if (penMode) return;
+        e.stopPropagation();
+        draggingHand = 'minute';
+        svg.setPointerCapture(e.pointerId);
+      });
+
+      hourGroup.addEventListener('pointerdown', (e) => {
+        if (penMode) return;
+        e.stopPropagation();
+        draggingHand = 'hour';
+        svg.setPointerCapture(e.pointerId);
+      });
+
+      svg.addEventListener('pointermove', (e) => {
+        if (!draggingHand) return;
+        const rect = svg.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+
+        let deg = Math.atan2(e.clientY - centerY, e.clientX - centerX) * (180 / Math.PI) + 90;
+        if (deg < 0) deg += 360;
+
+        if (draggingHand === 'minute') {
+          const newMin = Math.round(deg / 6) % 60;
+          const oldMin = totalMinutes % 60;
+          let diff = newMin - oldMin;
+
+          if (diff < -30) diff += 60;
+          if (diff > 30) diff -= 60;
+
+          if (diff !== 0) {
+            totalMinutes = (totalMinutes + diff + 720) % 720;
+            playSound('tick');
+            updateClockVisuals();
+          }
+        } else if (draggingHand === 'hour') {
+          const newHour = Math.floor(deg / 30) % 12;
+          const curMin = totalMinutes % 60;
+          const newTotal = newHour * 60 + curMin;
+          if (newTotal !== totalMinutes) {
+            totalMinutes = newTotal;
+            playSound('tick');
+            updateClockVisuals();
+          }
+        }
+      });
+
+      svg.addEventListener('pointerup', (e) => {
+        if (draggingHand) {
+          draggingHand = null;
+          if (svg.hasPointerCapture(e.pointerId)) {
+            svg.releasePointerCapture(e.pointerId);
+          }
+        }
+      });
+
+      updateClockVisuals();
+    }
+
+    function updateClockVisuals() {
+      const hours24 = Math.floor(totalMinutes / 60);
+      const displayHour = hours24 === 0 ? 12 : hours24;
+      const minutes = totalMinutes % 60;
+
+      const minAngle = minutes * 6;
+      const hourAngle = (hours24 * 30) + (minutes * 0.5);
+
+      document.getElementById('minute-hand-group').setAttribute('transform', `rotate(${minAngle} 210 210)`);
+      document.getElementById('hour-hand-group').setAttribute('transform', `rotate(${hourAngle} 210 210)`);
+
+      const minStr = String(minutes).padStart(2, '0');
+      const extraHalf = minutes === 30 ? '（はん）' : '';
+      document.getElementById('clock-digital-text').textContent = `${displayHour}じ ${minStr}ふん${extraHalf}`;
+    }
+
+    function toggleClockAnswer() {
+      clockAnswerVisible = !clockAnswerVisible;
+      playSound('flip');
+      const txt = document.getElementById('clock-digital-text');
+      const hid = document.getElementById('clock-digital-hidden');
+      const icon = document.getElementById('icon-clock-eye');
+      const label = document.getElementById('label-clock-eye');
+
+      if (clockAnswerVisible) {
+        txt.classList.remove('hidden');
+        hid.classList.add('hidden');
+        icon.className = 'fa-solid fa-eye';
+        label.textContent = 'こたえを かくす';
+      } else {
+        txt.classList.add('hidden');
+        hid.classList.remove('hidden');
+        icon.className = 'fa-solid fa-eye-slash';
+        label.textContent = 'こたえを みせる';
+      }
+    }
+
+    function toggleMinuteHints() {
+      minuteHintsVisible = !minuteHintsVisible;
+      playSound('flip');
+      const hints = document.getElementById('clock-minute-hints');
+      const label = document.getElementById('label-min-hints');
+      if (minuteHintsVisible) {
+        hints.classList.remove('hidden');
+        label.textContent = '「ふん」の すうじ：オン';
+      } else {
+        hints.classList.add('hidden');
+        label.textContent = '「ふん」の すうじ：オフ';
+      }
+    }
+
+    function setRandomClock(difficulty) {
+      playSound('pop');
+      const h = Math.floor(Math.random() * 12);
+      let m = 0;
+      if (difficulty === 'half') {
+        m = Math.random() < 0.5 ? 0 : 30;
+      } else {
+        m = Math.floor(Math.random() * 12) * 5;
+      }
+      totalMinutes = h * 60 + m;
+      updateClockVisuals();
+
+      if (clockAnswerVisible) {
+        toggleClockAnswer();
+      }
+    }
+
+    /* ===========================================================
+       初期化処理
+       =========================================================== */
+    window.addEventListener('resize', fitToViewport);
+    window.addEventListener('DOMContentLoaded', () => {
+      fitToViewport();
+      initTenFrames();
+      initClockFace();
+    });
+  </script>
+</body>
+</html>
